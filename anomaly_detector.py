@@ -46,6 +46,7 @@ from __future__ import annotations
 import argparse
 import statistics
 import sys
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -104,8 +105,10 @@ def _detect_column(header: list[str], candidates: list[str]) -> str | None:
 
 
 def _parse_date(raw: str) -> date:
-    raw = raw.strip()
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"):
+    raw = unicodedata.normalize("NFKC", raw).strip()  # 全角の数字・記号を半角にそろえる
+    if raw == "":
+        raise InputError("日付が空欄です")
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d", "%Y.%m.%d", "%Y年%m月%d日"):
         try:
             return datetime.strptime(raw, fmt).date()
         except ValueError:
@@ -114,11 +117,15 @@ def _parse_date(raw: str) -> date:
 
 
 def _parse_value(raw: str) -> float:
-    raw = raw.strip().replace(",", "")
+    # 全角を半角にそろえ、「¥」「円」と桁区切りのカンマを取り除いてから数値にする
+    cleaned = unicodedata.normalize("NFKC", raw).strip()
+    if cleaned == "":
+        raise InputError("値が空欄です(空欄の行は、黙って飛ばさずエラーとして報告します)")
+    cleaned = cleaned.replace(",", "").replace("¥", "").replace("円", "").strip()
     try:
-        return float(raw)
+        return float(cleaned)
     except ValueError as exc:
-        raise InputError(f"数値として読み取れない値です: {raw!r}") from exc
+        raise InputError(f"数値として読み取れない値です: {raw.strip()!r}") from exc
 
 
 def load_data_points(csv_path: Path, date_col: str | None, value_col: str | None) -> list[DataPoint]:
@@ -176,8 +183,11 @@ def load_data_points(csv_path: Path, date_col: str | None, value_col: str | None
                 continue  # 完全な空行はスキップ(読み取れない値ではないため)
             if len(row) <= max(date_idx, value_idx):
                 raise InputError(f"{row_no}行目: 列数が足りません: {row}")
-            day = _parse_date(row[date_idx])
-            value = _parse_value(row[value_idx])
+            try:
+                day = _parse_date(row[date_idx])
+                value = _parse_value(row[value_idx])
+            except InputError as exc:
+                raise InputError(f"{row_no}行目: {exc}") from exc
             if day in seen_days:
                 raise InputError(
                     f"{row_no}行目: 日付が{seen_days[day]}行目と重複しています({day.isoformat()})。"
