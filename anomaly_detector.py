@@ -131,8 +131,22 @@ def load_data_points(csv_path: Path, date_col: str | None, value_col: str | None
     自身が、壊れた入力を黙って無視して誤った「異常なし」を出さないため)。
     """
     import csv as csv_module
+    import io
 
-    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+    # 日本語版Excelの「CSV(コンマ区切り)」はUTF-8ではなくcp932(Shift_JIS系)で保存される。
+    # UTF-8で読めなければcp932で読み直し、どちらでも読めない場合は理由が分かるエラーにする。
+    raw_bytes = csv_path.read_bytes()
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = raw_bytes.decode("cp932")
+        except UnicodeDecodeError:
+            raise InputError(
+                "CSVの文字コードを判定できませんでした。UTF-8またはExcelの標準(Shift_JIS系)で保存し直してください"
+            )
+
+    with io.StringIO(text, newline="") as f:
         reader = csv_module.reader(f)
         try:
             header = next(reader)

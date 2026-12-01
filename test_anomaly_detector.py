@@ -67,6 +67,26 @@ def test_load_data_points_sorts_by_date(tmp_path):
     assert [p.day.isoformat() for p in points] == ["2026-01-01", "2026-01-02", "2026-01-03"]
 
 
+def test_load_data_points_reads_excel_cp932_csv(tmp_path):
+    # 日本語版Excelの「CSV(コンマ区切り)」はcp932で保存される
+    (tmp_path / "in.csv").write_bytes("日付,売上\r\n2026-01-01,1000\r\n2026-01-02,1100\r\n".encode("cp932"))
+    points = load_data_points(tmp_path / "in.csv", None, None)
+    assert [p.value for p in points] == [1000.0, 1100.0]
+
+
+def test_load_data_points_rejects_undecodable_bytes(tmp_path):
+    # UTF-8でもcp932でも読めない並び(0x81 0x20)は、Tracebackではなく分かるエラーにする
+    (tmp_path / "in.csv").write_bytes(b"date,value\n2026-01-01,\x81\x20\n")
+    with pytest.raises(InputError, match="文字コード"):
+        load_data_points(tmp_path / "in.csv", None, None)
+
+
+def test_load_data_points_keeps_newline_inside_quoted_cell(tmp_path):
+    (tmp_path / "in.csv").write_bytes('date,value,memo\r\n2026-01-01,10,"a\r\nb"\r\n2026-01-02,20,c\r\n'.encode("utf-8"))
+    points = load_data_points(tmp_path / "in.csv", None, None)
+    assert [p.value for p in points] == [10.0, 20.0]
+
+
 def test_load_data_points_handles_comma_thousand_separator(tmp_path):
     _write_csv(tmp_path / "in.csv", ["date", "value"], [("2026-01-01", "1,234"), ("2026-01-02", "5,678")])
     points = load_data_points(tmp_path / "in.csv", None, None)
