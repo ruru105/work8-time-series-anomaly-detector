@@ -87,6 +87,33 @@ def test_load_data_points_keeps_newline_inside_quoted_cell(tmp_path):
     assert [p.value for p in points] == [10.0, 20.0]
 
 
+@pytest.mark.parametrize("v1,v2", [("¥1,000", "¥2,000"), ("￥1000", "￥2000"), ("1,000円", "2,000円"), ("１０００", "２０００")])
+def test_load_data_points_accepts_yen_and_fullwidth_values(tmp_path, v1, v2):
+    _write_csv(tmp_path / "in.csv", ["日付", "売上"], [("2026-01-01", v1), ("2026-01-02", v2)])
+    points = load_data_points(tmp_path / "in.csv", None, None)
+    assert [p.value for p in points] == [1000.0, 2000.0]
+
+
+@pytest.mark.parametrize("d1,d2", [("2026年1月1日", "2026年1月2日"), ("2026.1.1", "2026.1.2"), ("２０２６/１/１", "２０２６/１/２")])
+def test_load_data_points_accepts_more_date_formats(tmp_path, d1, d2):
+    _write_csv(tmp_path / "in.csv", ["日付", "売上"], [(d1, "10"), (d2, "20")])
+    points = load_data_points(tmp_path / "in.csv", None, None)
+    assert [p.day for p in points] == [date(2026, 1, 1), date(2026, 1, 2)]
+
+
+def test_load_data_points_blank_value_is_reported_with_row_number(tmp_path):
+    # 空欄は黙って飛ばさず、何行目かを添えてエラーにする(異常検知が誤って「異常なし」にならないように)
+    _write_csv(tmp_path / "in.csv", ["日付", "売上"], [("2026-01-01", "10"), ("2026-01-02", ""), ("2026-01-03", "30")])
+    with pytest.raises(InputError, match="3行目: 値が空欄です"):
+        load_data_points(tmp_path / "in.csv", None, None)
+
+
+def test_load_data_points_unparsable_value_reports_row_number(tmp_path):
+    _write_csv(tmp_path / "in.csv", ["日付", "売上"], [("2026-01-01", "10"), ("2026-01-02", "abc")])
+    with pytest.raises(InputError, match="3行目: 数値として読み取れない"):
+        load_data_points(tmp_path / "in.csv", None, None)
+
+
 def test_load_data_points_handles_comma_thousand_separator(tmp_path):
     _write_csv(tmp_path / "in.csv", ["date", "value"], [("2026-01-01", "1,234"), ("2026-01-02", "5,678")])
     points = load_data_points(tmp_path / "in.csv", None, None)
