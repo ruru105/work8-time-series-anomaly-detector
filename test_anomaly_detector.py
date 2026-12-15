@@ -114,6 +114,25 @@ def test_load_data_points_unparsable_value_reports_row_number(tmp_path):
         load_data_points(tmp_path / "in.csv", None, None)
 
 
+@pytest.mark.parametrize("bad", ["NaN", "nan", "inf", "-inf", "Infinity", "-Infinity", "ＮａＮ"])
+def test_load_data_points_rejects_non_finite_value_with_row_number(tmp_path, bad):
+    # float() はNaN・無限大を通してしまうため、黙って「異常なし」にならないよう行番号つきで拒否する
+    _write_csv(tmp_path / "in.csv", ["日付", "売上"], [("2026-01-01", "10"), ("2026-01-02", "20"), ("2026-01-03", bad)])
+    with pytest.raises(InputError, match="4行目: 有限の数値ではありません"):
+        load_data_points(tmp_path / "in.csv", None, None)
+
+
+def test_main_reports_non_finite_value_and_writes_no_report(tmp_path, capsys):
+    csv_path = tmp_path / "in.csv"
+    out_path = tmp_path / "out.xlsx"
+    rows = [((date(2026, 1, 1) + timedelta(days=i)).isoformat(), "100") for i in range(30)]
+    rows[9] = (rows[9][0], "NaN")
+    _write_csv(csv_path, ["日付", "売上"], rows)
+    assert main([str(csv_path), "-o", str(out_path)]) != 0
+    assert "11行目" in capsys.readouterr().err
+    assert not out_path.exists()
+
+
 def test_load_data_points_handles_comma_thousand_separator(tmp_path):
     _write_csv(tmp_path / "in.csv", ["date", "value"], [("2026-01-01", "1,234"), ("2026-01-02", "5,678")])
     points = load_data_points(tmp_path / "in.csv", None, None)
