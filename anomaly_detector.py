@@ -44,6 +44,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import statistics
 import sys
 import unicodedata
@@ -123,9 +124,16 @@ def _parse_value(raw: str) -> float:
         raise InputError("値が空欄です(空欄の行は、黙って飛ばさずエラーとして報告します)")
     cleaned = cleaned.replace(",", "").replace("¥", "").replace("円", "").strip()
     try:
-        return float(cleaned)
+        value = float(cleaned)
     except ValueError as exc:
         raise InputError(f"数値として読み取れない値です: {raw.strip()!r}") from exc
+    # float() は "nan" "inf" "Infinity" も受け付けてしまう。NaNは比較が常に偽になり
+    # 「異常なし」と誤判定され、無限大は中央値・MADを壊すため、行番号つきで拒否する
+    if not math.isfinite(value):
+        raise InputError(
+            f"有限の数値ではありません(NaN・無限大は扱えません): {raw.strip()!r}"
+        )
+    return value
 
 
 def load_data_points(csv_path: Path, date_col: str | None, value_col: str | None) -> list[DataPoint]:
